@@ -1,3 +1,121 @@
+import os
+import json
+from uuid import uuid4
+from pyrogram import Client, filters
+from pyrogram.types import Message
+from flask import Flask, jsonify, request
+
+# ------------------------------
+# 🔹 CONFIGURATION SECTION
+# ------------------------------
+BOT_TOKEN = "8381238792:AAGuksKZyZClO6CrS3TFDgvgmGgtc6boMls"
+API_ID = 24323232   # replace with your actual Telegram API ID
+API_HASH = "your_api_hash_here"  # replace with your actual API hash
+OWNER_ID = 123456789  # your Telegram user ID
+FORCE_JOIN = "@YourChannelUsername"  # channel user must join (e.g., "@TechUpdatesX")
+
+# ------------------------------
+# 🔹 TELEGRAM BOT SETUP
+# ------------------------------
+bot = Client("file_stream_bot", api_id=API_ID, api_hash=API_HASH, bot_token=BOT_TOKEN)
+
+# Load existing files DB if available
+if os.path.exists("files_db.json"):
+    with open("files_db.json", "r") as f:
+        files_db = json.load(f)
+else:
+    files_db = {}
+
+# ------------------------------
+# 🔹 FLASK APP (for external link)
+# ------------------------------
+app = Flask(__name__)
+
+@app.route("/")
+def home():
+    return "Telegram File Stream Bot is Running Successfully ✅"
+
+@app.route("/get/<token>")
+def get_file(token):
+    if token not in files_db:
+        return jsonify({"error": "File not found or removed."}), 404
+    file_data = files_db[token]
+    return jsonify({
+        "file_name": file_data["file_name"],
+        "telegram_file_id": file_data["file_id"],
+        "message": "Use this file ID to download via bot."
+    })
+
+# ------------------------------
+# 🔹 CHECK IF USER JOINED CHANNEL
+# ------------------------------
+async def is_user_joined(client, user_id):
+    try:
+        member = await client.get_chat_member(FORCE_JOIN, user_id)
+        return member.status in ["member", "administrator", "creator"]
+    except Exception:
+        return False
+
+# ------------------------------
+# 🔹 BOT COMMAND HANDLERS
+# ------------------------------
+@bot.on_message(filters.command("start"))
+async def start(_, message: Message):
+    user = message.from_user
+    text = (
+        f"👋 Hello {user.first_name}!\n\n"
+        "📤 Send me any file or video and I will generate a **permanent download link** for you.\n"
+        "🔗 You can share this link with anyone, and they can access the file anytime!"
+    )
+    await message.reply_text(text)
+
+@bot.on_message(filters.document | filters.video | filters.audio | filters.photo)
+async def handle_file(_, message: Message):
+    user_id = message.from_user.id
+
+    # Force Join Check
+    if FORCE_JOIN:
+        joined = await is_user_joined(bot, user_id)
+        if not joined:
+            await message.reply_text(
+                f"🚫 To use this bot, please join our channel first:\n👉 {FORCE_JOIN}"
+            )
+            return
+
+    file = message.document or message.video or message.audio or message.photo
+    file_id = file.file_id
+    file_name = getattr(file, "file_name", "unnamed_file")
+
+    # Generate unique token for this file
+    token = str(uuid4())
+
+    # Save file info in files_db
+    files_db[token] = {"file_id": file_id, "file_name": file_name}
+    with open("files_db.json", "w") as f:
+        json.dump(files_db, f)
+
+    # Generate link
+    link = f"https://your-railway-app-url.up.railway.app/get/{token}"
+
+    await message.reply_text(
+        f"✅ **File saved successfully!**\n\n"
+        f"📁 **Name:** `{file_name}`\n"
+        f"🔗 **Permanent Link:** [Click Here]({link})\n\n"
+        f"Share this link with anyone. It will never expire 🚀",
+        disable_web_page_preview=True
+    )
+
+# ------------------------------
+# 🔹 RUN BOTH BOT + WEB SERVER
+# ------------------------------
+import threading
+
+def run_flask():
+    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 8080)))
+
+if __name__ == "__main__":
+    threading.Thread(target=run_flask).start()
+    bot.run()
 # main.py
 import os
 import sqlite3
@@ -210,3 +328,4 @@ def run_bot():
 if __name__ == "__main__":
     threading.Thread(target=run_flask, daemon=True).start()
     run_bot()
+
