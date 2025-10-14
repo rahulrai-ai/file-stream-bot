@@ -2,9 +2,10 @@
 import os
 import sqlite3
 import uuid
+import time
 import threading
 from flask import Flask, jsonify
-from telegram import Update
+from telegram import Update, ChatMember
 from telegram.ext import (
     ApplicationBuilder,
     CommandHandler,
@@ -14,8 +15,9 @@ from telegram.ext import (
 )
 
 # ===== CONFIG =====
-BOT_TOKEN = "8381238792:AAGuksKZyZClO6CrS3TFDgvgmGgtc6boMls"  # your bot token
+BOT_TOKEN = "8381238792:AAGuksKZyZClO6CrS3TFDgvgmGgtc6boMls"
 BOT_USERNAME = "filetolink_share_bot"  # your bot username (without @)
+FORCE_JOIN_CHANNEL = "@COURSE_LIST_DARKODARK1"  # replace with your channel
 
 # ===== DB SETUP =====
 DB_PATH = "files.db"
@@ -24,20 +26,20 @@ def init_db():
     conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     c.execute('''
-        CREATE TABLE IF NOT EXISTS groups (
-            token TEXT PRIMARY KEY,
-            uploader_id INTEGER,
-            created_at INTEGER
-        )
+      CREATE TABLE IF NOT EXISTS groups (
+        token TEXT PRIMARY KEY,
+        uploader_id INTEGER,
+        created_at INTEGER
+      )
     ''')
     c.execute('''
-        CREATE TABLE IF NOT EXISTS files (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            group_token TEXT,
-            file_id TEXT,
-            filename TEXT,
-            mime TEXT
-        )
+      CREATE TABLE IF NOT EXISTS files (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        group_token TEXT,
+        file_id TEXT,
+        filename TEXT,
+        mime TEXT
+      )
     ''')
     conn.commit()
     conn.close()
@@ -51,8 +53,8 @@ pending_uploads = {}
 def save_group_and_files(token, uploader_id, files):
     conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
-    c.execute("INSERT INTO groups (token, uploader_id, created_at) VALUES (?, ?, strftime('%s','now'))",
-              (token, uploader_id))
+    c.execute("INSERT INTO groups (token, uploader_id, created_at) VALUES (?, ?, ?)",
+              (token, uploader_id, int(time.time())))
     for file_id, filename, mime in files:
         c.execute("INSERT INTO files (group_token, file_id, filename, mime) VALUES (?, ?, ?, ?)",
                   (token, file_id, filename, mime))
@@ -67,16 +69,39 @@ def get_files_for_token(token):
     conn.close()
     return rows
 
-def delete_files_for_token(token):
+def delete_files(token):
     conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     c.execute("DELETE FROM files WHERE group_token = ?", (token,))
     conn.commit()
     conn.close()
 
+# ===== TELEGRAM HELPERS =====
+async def check_channel_membership(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    try:
+        member = await context.bot.get_chat_member(FORCE_JOIN_CHANNEL, update.message.from_user.id)
+        if member.status in [ChatMember.MEMBER, ChatMember.OWNER, ChatMember.ADMINISTRATOR]:
+            return True
+        else:
+            await update.message.reply_text(
+                f"❌ You must join {FORCE_JOIN_CHANNEL} to use this bot."
+            )
+            return False
+    except:
+        await update.message.reply_text(
+            f"❌ You must join {FORCE_JOIN_CHANNEL} to use this bot."
+        )
+        return False
+
 # ===== TELEGRAM HANDLERS =====
 async def start_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     args = context.args
+
+    # Force join channel
+    allowed = await check_channel_membership(update, context)
+    if not allowed:
+        return
+
     if not args:
         await update.message.reply_text(
             "👋 Send me any files (video, audio, document, photo, etc.).\n"
@@ -84,10 +109,13 @@ async def start_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
 
+    # If user opened link with token
     token = args[0]
     rows = get_files_for_token(token)
     if not rows:
-        await update.message.reply_text("❌ No files available for this link.")
+        await update.message.reply_text(
+            "❌ Files have already been downloaded or are no longer available."
+        )
         return
 
     await update.message.reply_text(f"📦 Sending {len(rows)} files...")
@@ -98,11 +126,14 @@ async def start_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         except Exception as e:
             await update.message.reply_text(f"Error sending {filename}: {e}")
 
-    # Delete files after sending
-    delete_files_for_token(token)
-    await update.message.reply_text("✅ Files have been sent and removed from the server.")
+    # Delete files after first download
+    delete_files(token)
 
 async def file_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    allowed = await check_channel_membership(update, context)
+    if not allowed:
+        return
+
     msg = update.message
     uid = msg.from_user.id
 
@@ -137,6 +168,10 @@ async def file_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await msg.reply_text(f"✅ File saved: {filename}\nSend more files or type /done.")
 
 async def done_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    allowed = await check_channel_membership(update, context)
+    if not allowed:
+        return
+
     uid = update.message.from_user.id
     files = pending_uploads.get(uid)
     if not files:
@@ -149,8 +184,7 @@ async def done_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     link = f"https://t.me/{BOT_USERNAME}?start={token}"
     await update.message.reply_text(
-        f"🎉 Files grouped! This is a **permanent link**:\n\n{link}\n\n"
-        "Note: Once someone opens the link and downloads the files, the files will be removed from the server."
+        f"🎉 Files grouped! This link is permanent:\n\n{link}"
     )
 
 # ===== FLASK KEEP-ALIVE =====
