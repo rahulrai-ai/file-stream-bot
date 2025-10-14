@@ -15,8 +15,8 @@ from telegram.ext import (
 )
 
 # ===== CONFIG =====
-BOT_TOKEN = "8381238792:AAGuksKZyZClO6CrS3TFDgvgmGgtc6boMls"  # your real bot token
-BOT_USERNAME = "Fileshare_1_Bot"  # replace this with your bot's username (without @)
+BOT_TOKEN = "8381238792:AAGuksKZyZClO6CrS3TFDgvgmGgtc6boMls"  # your bot token
+BOT_USERNAME = "filetolink_share_bot"  # your bot username (without @)
 GROUP_EXPIRY_SECONDS = 10 * 60  # 10 minutes
 
 # ===== DB SETUP =====
