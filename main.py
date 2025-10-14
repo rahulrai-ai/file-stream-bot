@@ -23,7 +23,7 @@ user_files = {}  # store user uploaded file paths
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Start command"""
     await update.message.reply_text(
-        "👋 Welcome!\n\nSend me any file and I’ll generate a temporary download link valid for 10 minutes."
+        "👋 Welcome!\n\nSend me any file and I’ll generate a  download link."
     )
 
 
@@ -77,12 +77,12 @@ async def handle_file(update: Update, context: ContextTypes.DEFAULT_TYPE):
     threading.Thread(target=delete_file_after_delay, args=(file_path, 600), daemon=True).start()
 
 
-def delete_file_after_delay(file_path, delay):
-    """Deletes file after delay"""
-    time.sleep(delay)
-    if os.path.exists(file_path):
-        os.remove(file_path)
-        print(f"🗑️ File deleted: {file_path}")
+# def delete_file_after_delay(file_path, delay):
+#     """Deletes file after delay"""
+#     time.sleep(delay)
+#     if os.path.exists(file_path):
+#         os.remove(file_path)
+#         print(f"🗑️ File deleted: {file_path}")
 
 
 async def get_file(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -118,3 +118,4 @@ app.add_handler(MessageHandler(
 
 print("🤖 Bot is running...")
 app.run_polling()
+
