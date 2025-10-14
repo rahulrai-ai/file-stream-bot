@@ -1,22 +1,3 @@
-# main.py
-import os
-import sqlite3
-import uuid
-import logging
-from telegram import Update, __version__ as tg_ver
-from telegram.ext import (
-    ApplicationBuilder,
-    CommandHandler,
-    MessageHandler,
-    ContextTypes,
-    filters,
-)
-
-# -------- CONFIG --------
-BOT_TOKEN = "8381238792:AAGuksKZyZClO6CrS3TFDgvgmGgtc6boMls"   # <-- put your token here
-BOT_USERNAME = ""                         # <-- bot username (no @)
-FORCE_JOIN = ""                   # <-- set your channel (e.g. @MyChannel OR -1001234567890)
-
 import os
 import time
 import threading
@@ -27,8 +8,8 @@ from telegram.ext import ApplicationBuilder, CommandHandler, MessageHandler, fil
 # BOT CONFIG
 # -----------------------------
 BOT_TOKEN = "8381238792:AAGuksKZyZClO6CrS3TFDgvgmGgtc6boMls"
-OWNER_USERNAME = "filetolink_share_bot"  # replace with your telegram username (without @)
-FORCE_JOIN_CHANNEL = "@COURSE_LIST_DARKODARK1"  # replace with your channel username
+OWNER_USERNAME = "filetolink_share_bot"       # Replace with your Telegram username (without @)
+FORCE_JOIN_CHANNEL = "@COURSE_LIST_DARKODARK1"   # Replace with your channel username
 
 # -----------------------------
 # FILE HANDLING
@@ -42,12 +23,12 @@ user_files = {}  # store user uploaded file paths
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Start command"""
     await update.message.reply_text(
-        "👋 Welcome! Send me any file and I’ll generate a temporary download link (valid for 10 minutes)."
+        "👋 Welcome!\n\nSend me any file and I’ll generate a temporary download link valid for 10 minutes."
     )
 
 
 async def check_join(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Check if user joined channel"""
+    """Check if user joined the channel"""
     user_id = update.effective_user.id
     try:
         member = await context.bot.get_chat_member(FORCE_JOIN_CHANNEL, user_id)
@@ -68,13 +49,18 @@ async def handle_file(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
 
-    file = update.message.document or update.message.video or update.message.audio or update.message.photo[-1]
+    file = (
+        update.message.document
+        or update.message.video
+        or update.message.audio
+        or (update.message.photo[-1] if update.message.photo else None)
+    )
 
     if not file:
         await update.message.reply_text("❌ Unsupported file type. Please send a document, photo, video, or audio.")
         return
 
-    file_name = file.file_name if hasattr(file, "file_name") else f"{int(time.time())}.jpg"
+    file_name = getattr(file, "file_name", f"{int(time.time())}.jpg")
     file_path = os.path.join(UPLOAD_DIR, file_name)
 
     new_file = await file.get_file()
@@ -84,7 +70,7 @@ async def handle_file(update: Update, context: ContextTypes.DEFAULT_TYPE):
     link = f"https://t.me/{OWNER_USERNAME}?start=file_{user.id}"
 
     await update.message.reply_text(
-        f"✅ File uploaded successfully!\n\n🔗 Your temporary link:\n{link}\n\n⏳ This file will be auto-deleted after 10 minutes."
+        f"✅ File uploaded successfully!\n\n🔗 Your temporary link:\n{link}\n\n⏳ File will auto-delete after 10 minutes."
     )
 
     # Schedule file deletion
@@ -100,7 +86,7 @@ def delete_file_after_delay(file_path, delay):
 
 
 async def get_file(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Handles link start argument"""
+    """Handles file retrieval via link"""
     args = context.args
     if not args:
         await update.message.reply_text("Send me a file to get started!")
@@ -111,7 +97,7 @@ async def get_file(update: Update, context: ContextTypes.DEFAULT_TYPE):
         file_path = user_files.get(user_id)
 
         if not file_path or not os.path.exists(file_path):
-            await update.message.reply_text("⚠️ This file has expired or been deleted.")
+            await update.message.reply_text("⚠️ File expired or deleted.")
             return
 
         await update.message.reply_document(document=open(file_path, "rb"))
@@ -122,9 +108,13 @@ async def get_file(update: Update, context: ContextTypes.DEFAULT_TYPE):
 # MAIN APP
 # -----------------------------
 app = ApplicationBuilder().token(BOT_TOKEN).build()
+
 app.add_handler(CommandHandler("start", start))
-app.add_handler(MessageHandler(filters.Document.ALL | filters.Video.ALL | filters.Audio.ALL | filters.PHOTO, handle_file))
 app.add_handler(CommandHandler("get", get_file))
+app.add_handler(MessageHandler(
+    filters.Document.ALL | filters.VIDEO | filters.AUDIO | filters.PHOTO,
+    handle_file
+))
 
 print("🤖 Bot is running...")
 app.run_polling()
