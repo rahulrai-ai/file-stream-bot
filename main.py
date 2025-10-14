@@ -15,7 +15,7 @@ from telegram.ext import (
 # -------- CONFIG --------
 BOT_TOKEN = "8381238792:AAGuksKZyZClO6CrS3TFDgvgmGgtc6boMls"   # <-- put your token here
 BOT_USERNAME = "filetolink_share_bot"                         # <-- bot username (no @)
-FORCE_JOIN = "@your_channel_username_or_id"                   # <-- set your channel (e.g. @MyChannel OR -1001234567890)
+FORCE_JOIN = "@COURSE_LIST_DARKODARK1"                   # <-- set your channel (e.g. @MyChannel OR -1001234567890)
 
 # If you'd rather use environment variables:
 # BOT_TOKEN = os.getenv("BOT_TOKEN")
@@ -262,3 +262,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
