@@ -1,3 +1,4 @@
+# main.py
 import os
 import sqlite3
 import uuid
@@ -16,8 +17,8 @@ from telegram.ext import (
 
 # ===== CONFIG =====
 BOT_TOKEN = "8381238792:AAGuksKZyZClO6CrS3TFDgvgmGgtc6boMls"
-BOT_USERNAME = "filetolink_share_bot"  # your bot username (without @)
-FORCE_JOIN_CHANNEL = "@COURSE_LIST_DARKODARK1"  # replace with your channel
+BOT_USERNAME = "filetolink_share_bot"
+FORCE_JOIN_CHANNEL = "@COURSE_LIST_DARKODARK1"
 
 # ===== DB SETUP =====
 DB_PATH = "files.db"
@@ -44,7 +45,7 @@ def init_db():
     c.execute('''
       CREATE TABLE IF NOT EXISTS users (
         user_id INTEGER PRIMARY KEY,
-        shortener_api TEXT
+        api_key TEXT
       )
     ''')
     conn.commit()
@@ -75,20 +76,34 @@ def get_files_for_token(token):
     conn.close()
     return rows
 
-def save_user_shortener(user_id, api_url):
+def save_user_api(user_id, api_key):
     conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
-    c.execute("INSERT OR REPLACE INTO users (user_id, shortener_api) VALUES (?, ?)", (user_id, api_url))
+    c.execute("INSERT OR REPLACE INTO users (user_id, api_key) VALUES (?, ?)", (user_id, api_key))
     conn.commit()
     conn.close()
 
-def get_user_shortener(user_id):
+def get_user_api(user_id):
     conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
-    c.execute("SELECT shortener_api FROM users WHERE user_id = ?", (user_id,))
+    c.execute("SELECT api_key FROM users WHERE user_id = ?", (user_id,))
     row = c.fetchone()
     conn.close()
     return row[0] if row else None
+
+# ===== SHORTENER =====
+def shorten_link(api_key, original_url):
+    try:
+        api_url = f"https://api.cutt.ly/v2/shorten?key={api_key}&short={original_url}"
+        r = requests.get(api_url)
+        data = r.json()
+        if data['url']['status'] == 7:
+            return data['url']['shortLink']
+        else:
+            return None
+    except Exception as e:
+        print("Shorten error:", e)
+        return None
 
 # ===== TELEGRAM HELPERS =====
 async def check_channel_membership(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -107,7 +122,7 @@ async def check_channel_membership(update: Update, context: ContextTypes.DEFAULT
         )
         return False
 
-# ===== TELEGRAM HANDLERS =====
+# ===== COMMANDS =====
 async def start_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     args = context.args
     allowed = await check_channel_membership(update, context)
@@ -118,19 +133,20 @@ async def start_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text(
             "👋 Send me any files (video, audio, document, photo, etc.).\n"
             "When finished, send /done to generate a permanent download link.\n\n"
-            "💡 Tip: You can set your custom shortener using:\n"
-            "`/setshortener <your_api_url>`",
-            parse_mode="Markdown"
+            "💡 You can also add your own shortener API using:\n/setshortener YOUR_API_KEY"
         )
         return
 
     token = args[0]
     rows = get_files_for_token(token)
     if not rows:
-        await update.message.reply_text("❌ Files not found or already removed.")
+        await update.message.reply_text(
+            "❌ Files have already been downloaded or are no longer available."
+        )
         return
 
     await update.message.reply_text(f"📦 Sending {len(rows)} files...")
+
     for file_id, filename in rows:
         try:
             await update.message.reply_document(document=file_id, filename=filename)
@@ -175,16 +191,6 @@ async def file_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     pending_uploads.setdefault(uid, []).append((file_id, filename, mime))
     await msg.reply_text(f"✅ File saved: {filename}\nSend more files or type /done.")
 
-async def set_shortener_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if len(context.args) < 1:
-        await update.message.reply_text("Usage: `/setshortener <your_api_url>`", parse_mode="Markdown")
-        return
-
-    api_url = context.args[0]
-    user_id = update.message.from_user.id
-    save_user_shortener(user_id, api_url)
-    await update.message.reply_text(f"✅ Your shortener API is saved!\n\nExample link output will use:\n{api_url}")
-
 async def done_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     allowed = await check_channel_membership(update, context)
     if not allowed:
@@ -200,21 +206,32 @@ async def done_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     save_group_and_files(token, uid, files)
     del pending_uploads[uid]
 
-    long_link = f"https://t.me/{BOT_USERNAME}?start={token}"
+    link = f"https://t.me/{BOT_USERNAME}?start={token}"
 
-    # Try shortener
-    short_api = get_user_shortener(uid)
-    short_link = long_link
-    if short_api:
-        try:
-            r = requests.get(short_api + long_link, timeout=10)
-            if r.status_code == 200:
-                short_link = r.text.strip()
-        except Exception as e:
-            short_link = long_link
-            await update.message.reply_text(f"⚠️ Shortener error: {e}")
+    # 🔗 Try to shorten using user's API
+    api_key = get_user_api(uid)
+    if api_key:
+        short_link = shorten_link(api_key, link)
+        if short_link:
+            link = short_link
 
-    await update.message.reply_text(f"🎉 Your link:\n\n{short_link}")
+    await update.message.reply_text(f"🎉 Files grouped! This link is permanent:\n\n{link}")
+
+async def setshortener_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if len(context.args) < 1:
+        await update.message.reply_text("⚙️ Usage: `/setshortener YOUR_API_KEY`", parse_mode="Markdown")
+        return
+
+    api_key = context.args[0]
+    save_user_api(update.message.from_user.id, api_key)
+    await update.message.reply_text("✅ Your shortener API key has been saved!")
+
+async def shortenerstatus_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    api_key = get_user_api(update.message.from_user.id)
+    if api_key:
+        await update.message.reply_text(f"🔑 Your shortener API key is set.\n\n(API: {api_key[:4]}******)")
+    else:
+        await update.message.reply_text("⚠️ You haven't set a shortener API yet.\nUse /setshortener YOUR_API_KEY")
 
 # ===== FLASK KEEP-ALIVE =====
 flask_app = Flask(__name__)
@@ -232,7 +249,8 @@ def run_bot():
     app = ApplicationBuilder().token(BOT_TOKEN).build()
     app.add_handler(CommandHandler("start", start_handler))
     app.add_handler(CommandHandler("done", done_handler))
-    app.add_handler(CommandHandler("setshortener", set_shortener_handler))
+    app.add_handler(CommandHandler("setshortener", setshortener_handler))
+    app.add_handler(CommandHandler("shortenerstatus", shortenerstatus_handler))
     app.add_handler(MessageHandler(filters.ALL & (~filters.COMMAND), file_handler))
     print("✅ Bot is running...")
     app.run_polling()
